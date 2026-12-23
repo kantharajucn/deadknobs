@@ -1,10 +1,13 @@
 import copy
+import io
 import json
+import os
 import pickle
 import subprocess
 import sys
 
 import pytest
+from rich.console import Console
 
 import deadknobs
 
@@ -123,3 +126,57 @@ def test_exit_report_is_printed_unless_the_run_crashed(ending: str, reported: bo
     script = f"import deadknobs\ndeadknobs.track({{'lr': 1}}, at_exit=True)\n{ending}"
     finished = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert ("deadknobs report" in finished.stderr) is reported
+
+
+def _drawn_by_rich(summary: deadknobs.Report, width: int = 200) -> str:
+    console = Console(file=io.StringIO(), width=width)
+    console.print(summary)
+    return console.file.getvalue()
+
+
+def test_rich_table_has_every_finding() -> None:
+    cfg = deadknobs.track(_config())
+    cfg.get("warmup_steps", 0)
+    dict(cfg.optim.items())
+    table = _drawn_by_rich(deadknobs.report(cfg))
+    rows = [[cell.strip() for cell in line.split("│")[1:-1]] for line in table.splitlines()]
+    found = {row[1]: (row[0], row[2]) for row in rows if len(row) == 3}
+    assert found["warmup_step"] == ("DEAD", "set in config, never read")
+    assert found["optim.wd"] == ("BULK ONLY", "maybe just logging")
+    finding, explanation = found["warmup_steps"]
+    assert finding == "FALLBACK"
+    assert explanation.startswith("used 0, did you mean warmup_step? (")
+    assert "test_deadknobs.py:" in explanation
+
+
+def test_rich_table_shows_keys_that_look_like_markup_and_never_cuts_long_ones() -> None:
+    long_key = "k" * 120
+    table = _drawn_by_rich(deadknobs.report(deadknobs.track({"[red]x": 1, long_key: 2})), width=60)
+    assert "[red]x" in table
+    assert table.replace("deadknobs", "").count("k") == 120
+
+
+def test_rich_says_all_clear() -> None:
+    assert _drawn_by_rich(deadknobs.report(deadknobs.track({}))) == "deadknobs: all clear\n"
+
+
+@pytest.mark.parametrize(
+    ("setup", "terminal", "table"),
+    [
+        ("", True, True),
+        ("", False, False),  # logs and pipes keep the plain text, which is easy to grep
+        ("import sys; sys.modules['rich'] = sys.modules['rich.console'] = None", True, False),
+    ],
+    ids=["terminal", "piped", "rich not installed"],
+)
+def test_exit_report_is_a_table_only_in_a_terminal_with_rich(
+    setup: str, terminal: bool, table: bool
+) -> None:
+    script = f"{setup}\nimport deadknobs\ndeadknobs.track({{'lr': 1}}, at_exit=True)"
+    env = {k: v for k, v in os.environ.items() if k not in ("FORCE_COLOR", "TTY_COMPATIBLE")}
+    env |= {"FORCE_COLOR": "1"} if terminal else {}  # how Rich is told to act as in a terminal
+    finished = subprocess.run([sys.executable, "-c", script], capture_output=True, env=env)
+    printed = finished.stderr.decode()
+    assert "lr" in printed
+    assert "Traceback" not in printed
+    assert ("DEAD: set in config, never read (1)" in printed) is not table

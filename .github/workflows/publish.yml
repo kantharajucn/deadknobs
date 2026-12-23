@@ -64,7 +64,10 @@ jobs:
       - name: Build version ${{ needs.version.outputs.version }}
         run: SETUPTOOLS_SCM_PRETEND_VERSION="$VERSION" uv build
       - name: Try the built wheel
-        run: uv run --isolated --no-project --with "dist/deadknobs-$VERSION-py3-none-any.whl" python examples/sweep.py
+        run: |
+          wheel="dist/deadknobs-$VERSION-py3-none-any.whl"
+          uv run --isolated --no-project --with "$wheel" python -c "import deadknobs; print(deadknobs.report(deadknobs.track({'lr': 1})))"
+          uv run --isolated --no-project --with "${wheel}[rich]" --with typer python examples/sweep.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist

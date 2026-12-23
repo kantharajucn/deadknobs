@@ -10,13 +10,13 @@ Nothing crashes. You sweep warmup over three values, compare the runs, and
 write down a conclusion about a knob that was never connected.
 
 `deadknobs` wraps your config dict, watches what gets read, and tells you.
-Pure Python, no dependencies.
+Pure Python, no required dependencies.
 
 **[Try the demo in your browser](https://kantharajucn.github.io/deadknobs/)**
 
 ## See it
 
-`python examples/sweep.py` (path shortened):
+`uv run examples/sweep.py`, from a clone of this repo (path shortened):
 
 ```
 warmup_step=0    loss=0.3415
@@ -24,11 +24,13 @@ warmup_step=10   loss=0.3415
 warmup_step=100  loss=0.3415
 
 deadknobs report
-DEAD: set in config, never read (2)
-  optim.warmup_step
-  optim.grad_clip
-FALLBACK: not in config, code used a default (1)
-  optim.warmup_steps -> 0  (examples/sweep.py:11)  <- did you mean 'optim.warmup_step'?
+┏━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Finding  ┃ Knob               ┃ What happened                                                  ┃
+┡━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ DEAD     │ optim.warmup_step  │ set in config, never read                                      │
+│ DEAD     │ optim.grad_clip    │ set in config, never read                                      │
+│ FALLBACK │ optim.warmup_steps │ used 0, did you mean optim.warmup_step? (examples/sweep.py:15) │
+└──────────┴────────────────────┴────────────────────────────────────────────────────────────────┘
 ```
 
 ## Install
@@ -43,6 +45,13 @@ or, with uv:
 
 ```
 uv add git+https://github.com/kantharajucn/deadknobs
+```
+
+For the coloured table shown above, add the `rich` extra, which installs
+[Rich](https://github.com/Textualize/rich):
+
+```
+pip install "deadknobs[rich] @ git+https://github.com/kantharajucn/deadknobs"
 ```
 
 ## Quick start
@@ -82,6 +91,9 @@ FALLBACK: not in config, code used a default (1)
 
 `cfg` is still a `dict`, with attribute access (`cfg.optim.lr`) added. The report
 is skipped if the run crashed, because most knobs would be unread for that reason alone.
+
+If Rich is installed and stderr is a terminal, you get the coloured table instead. Logs and
+pipes always get the plain text, so you can still `grep DEAD train.log`.
 
 ## How to use it
 
@@ -146,7 +158,8 @@ summary = deadknobs.report(cfg)
 summary.dead  # ('optim.warmup_step', 'eval')
 summary.fallbacks[0].key  # 'optim.warmup_steps'
 summary.fallbacks[0].did_you_mean  # 'optim.warmup_step'
-print(summary)
+print(summary)  # plain text
+rich.print(summary)  # coloured table
 ```
 
 ## What the report means
@@ -189,6 +202,9 @@ valid field is no longer read by anything. `deadknobs` catches both, with no sch
 git clone https://github.com/kantharajucn/deadknobs && cd deadknobs
 uv run pytest && uv run mypy src && uv run ruff check .
 ```
+
+Development uses Python 3.14, which uv downloads if you don't have it. The package itself
+supports 3.10 and newer, and pull requests are tested on every version from 3.10 to 3.14.
 
 The website is the static files in `docs/`.
 

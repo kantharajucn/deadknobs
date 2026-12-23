@@ -14,18 +14,22 @@ requires-python = ">=3.10"
 dependencies = []
 keywords = ["machine-learning", "config", "hyperparameters", "experiments", "yaml", "reproducibility"]
 
+[project.optional-dependencies]
+rich = ["rich>=13"]
+
 [project.urls]
 Homepage = "https://kantharajucn.github.io/deadknobs/"
 Repository = "https://github.com/kantharajucn/deadknobs"
 
 [dependency-groups]
-dev = ["mypy", "pytest", "ruff"]
+dev = ["mypy", "pytest", "rich", "ruff", "typer"]
 
 [tool.hatch.version]
 source = "vcs"
 
 [tool.mypy]
 strict = true
+python_version = "3.10"  # the oldest we support, whichever Python runs mypy
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

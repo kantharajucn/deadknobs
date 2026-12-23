@@ -92,7 +92,7 @@ function reportText(cfg) {
     `FALLBACK: not in config, code used a default (${cfg.fallbacks.size})`,
   ];
   for (const [key, fallback] of cfg.fallbacks) {
-    lines.push(`  ${key} -> ${fallback}  (examples/sweep.py:11)  <- did you mean 'optim.warmup_step'?`);
+    lines.push(`  ${key} -> ${fallback}  (examples/sweep.py:15)  <- did you mean 'optim.warmup_step'?`);
   }
   return lines.join("\n");
 }
