@@ -116,9 +116,20 @@ config can count as reading it, which hides dead knobs:
 wandb.init(config=deadknobs.untrack(cfg))
 ```
 
-### Use argparse, dataclasses, Hydra or OmegaConf
+### Use Typer, argparse, dataclasses, Hydra or OmegaConf
 
-`track` needs a dict, so convert first:
+`track` needs a dict. Typer already has one, `ctx.params`, with every option in it:
+
+```python
+def main(ctx: typer.Context, lr: float = 0.1, warmup_step: int = 100):
+    cfg = deadknobs.track(ctx.params, at_exit=True)
+    train(lr=cfg.lr, warmup=cfg.warmup_step)  # read from cfg, not from lr and warmup_step
+
+
+typer.run(main)
+```
+
+For the others, convert first:
 
 ```python
 cfg = deadknobs.track(vars(parser.parse_args()))  # argparse
@@ -126,7 +137,7 @@ cfg = deadknobs.track(dataclasses.asdict(config))  # dataclasses
 cfg = deadknobs.track(OmegaConf.to_container(config, resolve=True))  # Hydra / OmegaConf
 ```
 
-Then read from the `cfg` that `track` returns. Reads from the original are not seen.
+In every case, read from the `cfg` that `track` returns. Reads from the original are not seen.
 
 ### Use the report in code
 
