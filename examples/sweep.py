@@ -1,6 +1,10 @@
-"""A sweep over a knob that is not connected to anything. Run: python examples/sweep.py"""
+"""A sweep over a knob that is not connected to anything. Run: uv run examples/sweep.py"""
 
 import random
+from typing import Annotated
+
+import rich
+import typer
 
 import deadknobs
 
@@ -17,14 +21,24 @@ def train(cfg: deadknobs.Tracked) -> float:
     return (weight - 3) ** 2
 
 
-for warmup in (0, 10, 100):
-    config = {
-        "seed": 0,
-        "steps": 50,
-        "optim": {"lr": 0.05, "warmup_step": warmup, "grad_clip": 1.0},
-    }
-    cfg = deadknobs.track(config)
-    print(f"warmup_step={warmup:<4} loss={train(cfg):.4f}")
+def main(
+    lr: Annotated[float, typer.Option(help="Learning rate.")] = 0.05,
+    steps: Annotated[int, typer.Option(help="Training steps per run.", min=1)] = 50,
+    seed: Annotated[int, typer.Option(help="Random seed.")] = 0,
+) -> None:
+    """Train with three values of warmup_step, then report the knobs that did nothing."""
+    for warmup in (0, 10, 100):
+        config = {
+            "seed": seed,
+            "steps": steps,
+            "optim": {"lr": lr, "warmup_step": warmup, "grad_clip": 1.0},
+        }
+        cfg = deadknobs.track(config)
+        print(f"warmup_step={warmup:<4} loss={train(cfg):.4f}")
 
-print()
-print(deadknobs.report(cfg))
+    print()
+    rich.print(deadknobs.report(cfg))
+
+
+if __name__ == "__main__":
+    typer.run(main)

@@ -9,7 +9,10 @@ import difflib
 import enum
 import sys
 from collections.abc import ItemsView, Iterator, ValuesView
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from rich.console import RenderableType
 
 __all__ = ["DeadKnobError", "Fallback", "Report", "Tracked", "check", "report", "track", "untrack"]
 
@@ -89,6 +92,27 @@ class Report:
         return "\n".join(
             ["deadknobs report", *lines] if len(lines) > 0 else ["deadknobs: all clear"]
         )
+
+    def __rich__(self) -> RenderableType:
+        """How Rich draws the report. Only Rich calls this, so only then must it be installed."""
+        from rich.table import Table
+        from rich.text import Text
+
+        rows = [
+            *(("DEAD", "red", key, "set in config, never read") for key in self.dead),
+            *(("BULK ONLY", "cyan", key, "maybe just logging") for key in self.bulk_only),
+            *(("FALLBACK", "yellow", miss.key, _explain(miss)) for miss in self.fallbacks),
+        ]
+        if len(rows) == 0:
+            return Text("deadknobs: all clear", style="green")
+        table = Table(title="deadknobs report", title_justify="left")
+        table.add_column("Finding", no_wrap=True)
+        table.add_column("Knob", overflow="fold")
+        table.add_column("What happened", overflow="fold")
+        for finding, color, key, explanation in rows:
+            # Text, not str: Rich would read a key like "[red]" as markup.
+            table.add_row(Text(finding, style=f"bold {color}"), Text(key), Text(explanation))
+        return table
 
 
 class Tracked(dict[Any, Any]):
@@ -265,8 +289,9 @@ def _wrap(value: Any, ledger: _Ledger, path: _Path) -> Any:
     if isinstance(value, dict):
         wrapped = {}
         for key, child in value.items():
-            ledger.usage[(*path, key)] = _Usage.UNREAD
-            wrapped[key] = _wrap(child, ledger, (*path, key))
+            child_path = (*path, key)
+            ledger.usage[child_path] = _Usage.UNREAD
+            wrapped[key] = _wrap(child, ledger, child_path)
         return Tracked(wrapped, ledger, path)
     if type(value) is list:
         return [_wrap(child, ledger, (*path, _Index(i))) for i, child in enumerate(value)]
@@ -298,6 +323,11 @@ def _short_repr(value: object) -> str:
     return f"<{type(value).__name__}>"
 
 
+def _explain(miss: Fallback) -> str:
+    hint = "" if miss.did_you_mean is None else f", did you mean {miss.did_you_mean}?"
+    return f"used {miss.default}{hint} ({miss.site})"
+
+
 def _call_site() -> str:
     frame = sys._getframe(1)
     while frame.f_code.co_filename == __file__ and frame.f_back is not None:
@@ -307,5 +337,16 @@ def _call_site() -> str:
 
 def _print_report(config: Tracked) -> None:
     # After a crash most knobs are unread simply because the run never got there.
-    if not hasattr(sys, "last_value"):
-        print(report(config), file=sys.stderr)
+    if hasattr(sys, "last_value"):
+        return
+    summary = report(config)
+    try:
+        from rich.console import Console
+    except ImportError:
+        print(summary, file=sys.stderr)
+        return
+    console = Console(stderr=True)
+    if console.is_terminal:
+        console.print(summary)
+    else:  # logs and pipes get the plain text, which is easy to grep
+        print(summary, file=sys.stderr)

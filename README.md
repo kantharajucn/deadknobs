@@ -2,21 +2,21 @@
 
 **Find the hyperparameters in your config that silently do nothing.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-1f3fa8)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-12312c)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1f3fa8)](https://github.com/kantharajucn/deadknobs/blob/main/LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-12312c)](https://github.com/kantharajucn/deadknobs/blob/main/pyproject.toml)
 
 Your YAML says `warmup_step: 100`. Your code says `cfg.get("warmup_steps", 0)`.
 Nothing crashes. You sweep warmup over three values, compare the runs, and
 write down a conclusion about a knob that was never connected.
 
 `deadknobs` wraps your config dict, watches what gets read, and tells you.
-Pure Python, no dependencies.
+Pure Python, no required dependencies.
 
 **[Try the demo in your browser](https://kantharajucn.github.io/deadknobs/)**
 
 ## See it
 
-`python examples/sweep.py` (path shortened):
+`uv run examples/sweep.py`, from a clone of this repo (path shortened):
 
 ```
 warmup_step=0    loss=0.3415
@@ -24,11 +24,13 @@ warmup_step=10   loss=0.3415
 warmup_step=100  loss=0.3415
 
 deadknobs report
-DEAD: set in config, never read (2)
-  optim.warmup_step
-  optim.grad_clip
-FALLBACK: not in config, code used a default (1)
-  optim.warmup_steps -> 0  (examples/sweep.py:11)  <- did you mean 'optim.warmup_step'?
+┏━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Finding  ┃ Knob               ┃ What happened                                                  ┃
+┡━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ DEAD     │ optim.warmup_step  │ set in config, never read                                      │
+│ DEAD     │ optim.grad_clip    │ set in config, never read                                      │
+│ FALLBACK │ optim.warmup_steps │ used 0, did you mean optim.warmup_step? (examples/sweep.py:15) │
+└──────────┴────────────────────┴────────────────────────────────────────────────────────────────┘
 ```
 
 ## Install
@@ -43,6 +45,13 @@ or, with uv:
 
 ```
 uv add git+https://github.com/kantharajucn/deadknobs
+```
+
+For the coloured table shown above, add the `rich` extra, which installs
+[Rich](https://github.com/Textualize/rich):
+
+```
+pip install "deadknobs[rich] @ git+https://github.com/kantharajucn/deadknobs"
 ```
 
 ## Quick start
@@ -83,6 +92,9 @@ FALLBACK: not in config, code used a default (1)
 `cfg` is still a `dict`, with attribute access (`cfg.optim.lr`) added. The report
 is skipped if the run crashed, because most knobs would be unread for that reason alone.
 
+If Rich is installed and stderr is a terminal, you get the coloured table instead. Logs and
+pipes always get the plain text, so you can still `grep DEAD train.log`.
+
 ## How to use it
 
 ### Stop a bad run early
@@ -116,9 +128,20 @@ config can count as reading it, which hides dead knobs:
 wandb.init(config=deadknobs.untrack(cfg))
 ```
 
-### Use argparse, dataclasses, Hydra or OmegaConf
+### Use Typer, argparse, dataclasses, Hydra or OmegaConf
 
-`track` needs a dict, so convert first:
+`track` needs a dict. Typer already has one, `ctx.params`, with every option in it:
+
+```python
+def main(ctx: typer.Context, lr: float = 0.1, warmup_step: int = 100):
+    cfg = deadknobs.track(ctx.params, at_exit=True)
+    train(lr=cfg.lr, warmup=cfg.warmup_step)  # read from cfg, not from lr and warmup_step
+
+
+typer.run(main)
+```
+
+For the others, convert first:
 
 ```python
 cfg = deadknobs.track(vars(parser.parse_args()))  # argparse
@@ -126,7 +149,7 @@ cfg = deadknobs.track(dataclasses.asdict(config))  # dataclasses
 cfg = deadknobs.track(OmegaConf.to_container(config, resolve=True))  # Hydra / OmegaConf
 ```
 
-Then read from the `cfg` that `track` returns. Reads from the original are not seen.
+In every case, read from the `cfg` that `track` returns. Reads from the original are not seen.
 
 ### Use the report in code
 
@@ -135,7 +158,8 @@ summary = deadknobs.report(cfg)
 summary.dead  # ('optim.warmup_step', 'eval')
 summary.fallbacks[0].key  # 'optim.warmup_steps'
 summary.fallbacks[0].did_you_mean  # 'optim.warmup_step'
-print(summary)
+print(summary)  # plain text
+rich.print(summary)  # coloured table
 ```
 
 ## What the report means
@@ -179,9 +203,25 @@ git clone https://github.com/kantharajucn/deadknobs && cd deadknobs
 uv run pytest && uv run mypy src && uv run ruff check .
 ```
 
+Development uses Python 3.14, which uv downloads if you don't have it. The package itself
+supports 3.10 and newer, and pull requests are tested on every version from 3.10 to 3.14.
+
 The website is the static files in `docs/`.
+
+### Releases
+
+Merging a pull request into `main` releases it: tests run, the package goes to PyPI, and the
+commit gets a version tag and a GitHub release with notes built from the pull request titles.
+Labels on the pull request choose the version:
+
+| Label | Example |
+| --- | --- |
+| none | 0.1.0 to 0.1.1 |
+| `minor` | 0.1.0 to 0.2.0 |
+| `major` | 0.1.0 to 1.0.0 |
+| `skip-release` | no release |
 
 ## License
 
-[MIT](LICENSE). Use it, change it and ship it, including in commercial work, as long as
+[MIT](https://github.com/kantharajucn/deadknobs/blob/main/LICENSE). Use it, change it and ship it, including in commercial work, as long as
 you keep the copyright notice.
