@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deadknobs: find the hyperparameters that silently do nothing</title>
+<meta name="description" content="A small Python library that tracks which config keys your code reads, and tells you which ones it never did.">
+<meta property="og:title" content="deadknobs">
+<meta property="og:description" content="Find the hyperparameters in your config that silently do nothing.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kantharajucn.github.io/deadknobs/">
+<link rel="canonical" href="https://kantharajucn.github.io/deadknobs/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2312312c'/%3E%3Cpath d='M16 16 8 8' stroke='%23f2b705' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=Red+Hat+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <nav class="bar" aria-label="Site">
+    <span class="name">deadknobs</span>
+    <a href="https://github.com/kantharajucn/deadknobs">GitHub</a>
+  </nav>
+
+  <div class="pitch">
+    <h1>Some of your knobs aren’t connected.</h1>
+    <p>Your config says <code>warmup_step</code>. Your code reads <code>warmup_steps</code> and quietly falls back to 0. Nothing crashes, so you sweep it, compare the runs, and draw a conclusion about a knob that does nothing.</p>
+    <p>deadknobs is a small Python library that watches which config keys get read, and names the ones that never were.</p>
+    <div class="install">
+      <code id="install-command">pip install git+https://<wbr>github.com/<wbr>kantharajucn/<wbr>deadknobs</code>
+      <button type="button" id="copy">Copy</button>
+    </div>
+  </div>
+
+  <section class="panel" aria-label="Demo: a training run with four knobs">
+    <div class="knobs" id="knobs"></div>
+
+    <div class="wiring" id="wiring">
+      <div class="wires" aria-hidden="true">
+        <svg viewBox="0 0 100 84"><path class="wire" d="M50 0C50 30 42 34 50 62"/><circle class="socket" cx="50" cy="66" r="7"/><circle class="plug" cx="50" cy="66" r="4"/></svg>
+        <svg viewBox="0 0 100 84"><path class="wire" d="M50 0C50 26 60 36 50 62"/><circle class="socket" cx="50" cy="66" r="7"/><circle class="plug" cx="50" cy="66" r="4"/></svg>
+        <svg viewBox="0 0 100 84"><path class="wire loose" d="M50 0C50 18 34 18 30 36"/><circle class="plug loose" cx="29.500" cy="39" r="4"/><circle class="socket" cx="50" cy="66" r="7"/></svg>
+        <svg viewBox="0 0 100 84"><path class="wire loose" d="M50 0C50 20 66 20 68 42"/><circle class="plug loose" cx="68.500" cy="45" r="4"/></svg>
+      </div>
+      <div class="plate" id="plate">
+        <button type="button" id="reveal">Run the deadknobs report</button>
+      </div>
+    </div>
+
+    <div class="chart">
+      <svg viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true"><path id="trace" d=""/></svg>
+      <output class="loss" id="loss">loss=0.3415</output>
+      <span class="axis">100 steps</span>
+    </div>
+
+    <p class="status" id="status" role="status">Turn a knob and watch the loss.</p>
+    <pre class="tape" id="tape" tabindex="-1" hidden></pre>
+  </section>
+</header>
+
+<main>
+  <section>
+    <h2>Wrap your config once</h2>
+    <div>
+<pre><code>import deadknobs
+
+cfg = deadknobs.track(yaml.safe_load(open("config.yaml")), at_exit=True)</code></pre>
+      <p><code>cfg</code> is still a dict, so the rest of your code stays the same. You can also write <code>cfg.optim.lr</code>. When the run ends, the report prints to stderr.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Catch it at step&nbsp;0, not hour&nbsp;12</h2>
+    <div>
+<pre><code>if step == 0:
+    deadknobs.check(cfg, allow=("eval",))</code></pre>
+      <p><code>check</code> raises <code>DeadKnobError</code> if any knob is still unread after the first step. Use <code>allow</code> for keys or whole sections that are read later.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>What the report tells you</h2>
+    <dl>
+      <dt>DEAD</dt>
+      <dd>It is in the config and nothing read it. Either the name is wrong or the code that used it is gone.</dd>
+      <dt>FALLBACK</dt>
+      <dd>The code asked for a key that isn’t in the config and carried on with a default. If a dead knob has a similar name, the report suggests it.</dd>
+      <dt>BULK ONLY</dt>
+      <dd>It was seen only through <code>.items()</code> or <code>.values()</code>. That is usually a logger, but not always, so you decide.</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>What it can’t see</h2>
+    <ul>
+      <li>Read is not the same as used. If you read <code>cfg.lr</code> and then ignore it, it looks alive.</li>
+      <li><code>f(**cfg)</code> and <code>dict(cfg)</code> count as reading every key in that dict.</li>
+      <li>Reads in other processes, such as spawned <code>DataLoader</code> workers, are missed.</li>
+      <li>It reports on one run. A knob used only in a branch you didn’t take is dead in that run.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Works with what you have</h2>
+    <div>
+      <p>Python 3.10 or newer, with no dependencies. YAML and JSON configs work as they are. For argparse, dataclasses, Hydra and OmegaConf, convert to a dict first.</p>
+      <p><a href="https://github.com/kantharajucn/deadknobs#readme">Read the full guide on GitHub</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Free to use under the <a href="https://github.com/kantharajucn/deadknobs/blob/main/LICENSE">MIT License</a>. The demo is a JavaScript port of <a href="https://github.com/kantharajucn/deadknobs/blob/main/examples/sweep.py">examples/sweep.py</a>.</p>
+</footer>
+
+<script src="demo.js"></script>
+</body>
+</html>

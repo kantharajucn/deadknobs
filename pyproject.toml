@@ -9,9 +9,14 @@ description = "Find the hyperparameters in your config that silently do nothing.
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
+authors = [{ name = "Kantharaju Narayanappa" }]
 requires-python = ">=3.10"
 dependencies = []
 keywords = ["machine-learning", "config", "hyperparameters", "experiments", "yaml", "reproducibility"]
+
+[project.urls]
+Homepage = "https://kantharajucn.github.io/deadknobs/"
+Repository = "https://github.com/kantharajucn/deadknobs"
 
 [dependency-groups]
 dev = ["mypy", "pytest", "ruff"]

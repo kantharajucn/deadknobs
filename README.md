@@ -2,6 +2,9 @@
 
 **Find the hyperparameters in your config that silently do nothing.**
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-1f3fa8)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-12312c)](pyproject.toml)
+
 Your YAML says `warmup_step: 100`. Your code says `cfg.get("warmup_steps", 0)`.
 Nothing crashes. You sweep warmup over three values, compare the runs, and
 write down a conclusion about a knob that was never connected.
@@ -9,9 +12,11 @@ write down a conclusion about a knob that was never connected.
 `deadknobs` wraps your config dict, watches what gets read, and tells you.
 Pure Python, no dependencies.
 
+**[Try the demo in your browser](https://kantharajucn.github.io/deadknobs/)**
+
 ## See it
 
-`python examples/sweep.py`:
+`python examples/sweep.py` (path shortened):
 
 ```
 warmup_step=0    loss=0.3415
@@ -26,16 +31,61 @@ FALLBACK: not in config, code used a default (1)
   optim.warmup_steps -> 0  (examples/sweep.py:11)  <- did you mean 'optim.warmup_step'?
 ```
 
-## Use it
+## Install
+
+Needs Python 3.10 or newer. Install it from GitHub:
+
+```
+pip install git+https://github.com/kantharajucn/deadknobs
+```
+
+or, with uv:
+
+```
+uv add git+https://github.com/kantharajucn/deadknobs
+```
+
+## Quick start
+
+Say this is `config.yaml`:
+
+```yaml
+optim:
+  lr: 0.05
+  warmup_step: 100
+eval:
+  every: 500
+```
+
+Wrap the config where you load it, and leave the rest of your code alone:
 
 ```python
 import deadknobs
+import yaml
 
 cfg = deadknobs.track(yaml.safe_load(open("config.yaml")), at_exit=True)
+
+lr = cfg["optim"]["lr"]
+warmup = cfg["optim"].get("warmup_steps", 0)
+```
+
+When the run ends, this prints to stderr:
+
+```
+deadknobs report
+DEAD: set in config, never read (2)
+  optim.warmup_step
+  eval
+FALLBACK: not in config, code used a default (1)
+  optim.warmup_steps -> 0  (train.py:7)  <- did you mean 'optim.warmup_step'?
 ```
 
 `cfg` is still a `dict`, with attribute access (`cfg.optim.lr`) added. The report
-prints to stderr when the run ends. It is skipped if the run crashed.
+is skipped if the run crashed, because most knobs would be unread for that reason alone.
+
+## How to use it
+
+### Stop a bad run early
 
 To avoid finding out after 12 hours of training, check after the first step:
 
@@ -44,33 +94,71 @@ if step == 0:
     deadknobs.check(cfg, allow=("eval",))  # raises DeadKnobError; "eval" is read later
 ```
 
-| Function | What it does |
-| --- | --- |
-| `track(config, at_exit=False)` | Tracked copy of a dict |
-| `report(cfg)` | `Report` with `.dead`, `.bulk_only`, `.fallbacks`; `print()` it |
-| `check(cfg, allow=())` | Raise if a knob is dead; `allow` takes keys or whole sections |
-| `untrack(cfg)` | Plain dict, without counting as a read |
+`allow` takes keys (`"optim.grad_clip"`) or whole sections (`"eval"`).
 
-Using something other than a dict? Convert first:
+### Check it in your tests
+
+Run one step of training on your real config, so a renamed key fails the build:
 
 ```python
-deadknobs.track(vars(parser.parse_args()))  # argparse
-deadknobs.track(OmegaConf.to_container(cfg, resolve=True))  # Hydra / OmegaConf
+def test_every_knob_is_connected():
+    cfg = deadknobs.track(load_config("config.yaml"))
+    train(cfg, max_steps=1)
+    deadknobs.check(cfg, allow=("eval",))
+```
+
+### Log and save configs
+
+Pass a plain copy to loggers, checkpoints and `yaml.safe_dump`. Otherwise saving the
+config can count as reading it, which hides dead knobs:
+
+```python
+wandb.init(config=deadknobs.untrack(cfg))
+```
+
+### Use argparse, dataclasses, Hydra or OmegaConf
+
+`track` needs a dict, so convert first:
+
+```python
+cfg = deadknobs.track(vars(parser.parse_args()))  # argparse
+cfg = deadknobs.track(dataclasses.asdict(config))  # dataclasses
+cfg = deadknobs.track(OmegaConf.to_container(config, resolve=True))  # Hydra / OmegaConf
+```
+
+Then read from the `cfg` that `track` returns. Reads from the original are not seen.
+
+### Use the report in code
+
+```python
+summary = deadknobs.report(cfg)
+summary.dead  # ('optim.warmup_step', 'eval')
+summary.fallbacks[0].key  # 'optim.warmup_steps'
+summary.fallbacks[0].did_you_mean  # 'optim.warmup_step'
+print(summary)
 ```
 
 ## What the report means
 
-- **DEAD**: set in the config, never read. A section nobody touched is listed once.
-- **FALLBACK**: code asked for a key that isn't there and carried on with a default.
-  If a dead knob has a similar name, or the same name in another section, it is suggested.
-- **BULK ONLY**: seen only through `.items()` or `.values()`. That is how
-  `json.dumps` reads a config, but also how some real code does, so you decide.
+| Heading | What happened | What to do |
+| --- | --- | --- |
+| **DEAD** | Set in the config, never read. A section nobody touched is listed once. | Fix the name, or delete the key. |
+| **FALLBACK** | Code asked for a key that isn't there and carried on with a default. A dead knob with a similar name, or the same name in another section, is suggested. | Fix the name if there is a suggestion. Otherwise, check that you want the default. |
+| **BULK ONLY** | Seen only through `.items()` or `.values()`. That is how `json.dumps` reads a config, but also how some real code does. | Decide whether that was real use or just logging. |
+
+## API
+
+| Function | What it does |
+| --- | --- |
+| `track(config, at_exit=False)` | Tracked copy of a dict |
+| `report(cfg)` | `Report` with `.dead`, `.bulk_only`, `.fallbacks`; `print()` it |
+| `check(cfg, allow=())` | Raise `DeadKnobError` if a knob is dead; `allow` takes keys or whole sections |
+| `untrack(cfg)` | Plain dict, without counting as a read |
 
 ## Limits
 
 - **Read is not the same as used.** `lr = cfg.lr` followed by ignoring `lr` looks alive.
-- `f(**cfg)`, `{**cfg}` and `dict(cfg)` count as reading every key in that dict. Pass
-  `deadknobs.untrack(cfg)` to loggers, checkpoints and `yaml.safe_dump`.
+- `f(**cfg)`, `{**cfg}` and `dict(cfg)` count as reading every key in that dict.
 - Reads in other processes (such as spawned `DataLoader` workers) are not seen.
 - An OmegaConf key used only through `${interpolation}` is resolved before tracking, so it looks
   dead. Add it to `allow`.
@@ -87,7 +175,13 @@ valid field is no longer read by anything. `deadknobs` catches both, with no sch
 ## Develop
 
 ```
+git clone https://github.com/kantharajucn/deadknobs && cd deadknobs
 uv run pytest && uv run mypy src && uv run ruff check .
 ```
 
-MIT licensed.
+The website is the static files in `docs/`.
+
+## License
+
+[MIT](LICENSE). Use it, change it and ship it, including in commercial work, as long as
+you keep the copyright notice.
