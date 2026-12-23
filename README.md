@@ -2,8 +2,8 @@
 
 **Find the hyperparameters in your config that silently do nothing.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-1f3fa8)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-12312c)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1f3fa8)](https://github.com/kantharajucn/deadknobs/blob/main/LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-12312c)](https://github.com/kantharajucn/deadknobs/blob/main/pyproject.toml)
 
 Your YAML says `warmup_step: 100`. Your code says `cfg.get("warmup_steps", 0)`.
 Nothing crashes. You sweep warmup over three values, compare the runs, and
@@ -181,7 +181,20 @@ uv run pytest && uv run mypy src && uv run ruff check .
 
 The website is the static files in `docs/`.
 
+### Releases
+
+Merging a pull request into `main` releases it: tests run, the package goes to PyPI, and the
+commit gets a version tag and a GitHub release with notes built from the pull request titles.
+Labels on the pull request choose the version:
+
+| Label | Example |
+| --- | --- |
+| none | 0.1.0 to 0.1.1 |
+| `minor` | 0.1.0 to 0.2.0 |
+| `major` | 0.1.0 to 1.0.0 |
+| `skip-release` | no release |
+
 ## License
 
-[MIT](LICENSE). Use it, change it and ship it, including in commercial work, as long as
+[MIT](https://github.com/kantharajucn/deadknobs/blob/main/LICENSE). Use it, change it and ship it, including in commercial work, as long as
 you keep the copyright notice.
